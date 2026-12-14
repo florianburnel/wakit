@@ -244,6 +244,18 @@ class Backup:
 
     def replace_chatstorage(self, src):
         shutil.copyfile(src, self.chat_path)
+        # The iPhone still holds the old database's -wal/-shm next to it, and a restore does not delete files the
+        # backup lacks: SQLite would replay the old pages over the new file and corrupt it ("table Z_PRIMARYKEY
+        # already exists", "no such table: main.ZWAMESSAGE"). Restoring empty ones overwrites them, and SQLite
+        # discards an empty -wal.
+        for ext in ("-wal", "-shm"):
+            rel = "ChatStorage.sqlite" + ext
+            fid = file_id(rel)
+            os.makedirs(os.path.dirname(self.path(fid)), exist_ok=True)
+            open(self.path(fid), "wb").close()
+            self.man.execute("INSERT OR REPLACE INTO Files VALUES(?,?,?,1,?)",
+                             (fid, DOMAIN, rel, self.record(rel, 0, False)))
+            self.known.add(rel)
         arch = plistlib.loads(self.template)
         attrs = next(o for o in arch["$objects"] if isinstance(o, dict) and "Mode" in o)
         attrs.update(Size=os.path.getsize(src), LastModified=int(time.time()))
