@@ -162,6 +162,19 @@ def find_media(media_root, path):
     return full if os.path.isfile(full) else None
 
 
+def missing_label(r):
+    """the text that stands in for a photo, video, voice note... whose file is gone"""
+    md, t = r["media"], r["type"]
+    path = (md["path"] or "").lower()
+    if t == 2:
+        what = "Message vocal" if "voice notes" in path or path.endswith((".opus", ".ogg")) else "Audio"
+    elif t == 9:
+        what = "Document" + (f" {md['name']}" if md["name"] else "")
+    else:
+        what = {1: "Photo", 3: "Vidéo", 13: "GIF"}.get(t, "Fichier")
+    return f"[{what} non disponible]"
+
+
 # --- the iPhone side ---
 def file_id(rel):
     return hashlib.sha1(f"{DOMAIN}-{rel}".encode()).hexdigest()
@@ -491,11 +504,12 @@ def main(argv=None):
                     if src:
                         r["media"]["src"] = src
                         continue
-                    skip("media file missing")
-                    if r["text"] and r["type"] in (1, 3, 13):
-                        r.update(type=0, media=None)  # keep the caption
-                    else:
+                    if r["type"] == 20:  # a missing sticker says nothing worth keeping
+                        skip("sticker file missing (dropped)")
                         r["drop"] = True
+                        continue
+                    skip("media file missing (kept as text)")
+                    r.update(type=0, media=None, text=missing_label(r) + (f"\n{r['text']}" if r["text"] else ""))
             rows = [r for r in rows if not r.get("drop")]
             if not rows:
                 continue
